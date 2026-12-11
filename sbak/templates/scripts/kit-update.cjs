@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// @kit-version 1.0.12
+// @kit-version 1.0.13
 // scripts/kit-update.cjs
 //
 // THE UPDATE STORY (I13, M20.5.B) — a bootstrapped project's drift report against the
@@ -329,15 +329,17 @@ function bootstrapNote(req, projRoot) {
   return out.join('');
 }
 
-function usage(msg) {
+function usage(msg, code) {
   if (msg) process.stderr.write(`kit-update: ${msg}\n`);
-  process.stderr.write(
+  (code === 0 ? process.stdout : process.stderr).write(
     'usage: node scripts/kit-update.cjs [--kit <kit-checkout>] [--apply <live-file>]\n' +
     '                                   [--detect] [--adopt [--dry-run]] [--ingest]\n' +
     '                                   [--place-project-claude <filled-file>] [--place-settings <filled-file>] [--ready [--model <m>]]\n' +
     '                                   [--place-read-first <role> <staged-list>] [--upgrade-check <new-tree>]\n' +
     '                                   [--self-check] [--place-floor [<fills-file>]]\n' +
     '                                   [--migrate [--pin <v>] [--base <dir>] [--apply-all [--release <file>]...]]\n' +
+    '                                   [--place-floor --carry] [--required <live-file>] [--hooks chain|replace]\n' +
+    '                                   [--hooks-in-effect [--json]] [--help]\n' +
     '  read-only drift report by default; --apply restores ONE managed file from its template;\n' +
     '  --migrate shows the per-file table to take the kit at --kit (replace / merge / retire / keep),\n' +
     '  then writes it with --apply-all, merging bootstrap-filled files from the pinned version;\n' +
@@ -353,9 +355,12 @@ function usage(msg) {
     '  --detect classifies the repo state (fresh|project|stripped); --adopt installs the live\n' +
     '  enforcement wiring from templates/ (collisions reported, never overwritten; an existing\n' +
     '  .claude/settings.json is MERGED with a byte-exact archive + rollback, KF-56); --ingest\n' +
-    '  harvests existing known-issue markers into the ledgers as imported entries.\n'
+    '  harvests existing known-issue markers into the ledgers as imported entries; --place-floor --carry is\n' +
+    '  the upgrade\'s floor step; --required names whether a kit file is required here; --hooks gives\n' +
+    '  adopt your word on your own git hooks; --hooks-in-effect says what git runs today. Any other\n' +
+    '  option is refused (exit 2) with the nearest known one; nothing is read or written.\n'
   );
-  process.exit(2);
+  process.exit(code === 0 ? 0 : 2);
 }
 
 // ── --detect: the repo-state classifier (UAT #3 — the stripped third state) ────────────
@@ -426,6 +431,13 @@ function cmdDetect(projRoot) {
 //                directory, an empty or unreadable marker) is NOT READY naming the clear, because
 //                the gate refuses every call in that state (M34.1.B, V-2);
 //   config     - project-config.md carries no unfilled {{TOKEN}} (the kit pin named first);
+//   documents  - docs/identity.md, docs/scope.md and docs/outcome-challenge.md (to its part C) carry none of
+//                their installed templates' placeholders, and the spec's status does not read draft; a
+//                document the project's operating mode or tier does not write is skipped by name (M34.8.B);
+//                a spec the project's commit floor holds frozen is not read for its status: the freeze is
+//                its acceptance, and its edit is refused (M34.8.E); every refusal of the project's own
+//                validate-operating-mode.cjs is NOT READY, naming the mode, or the validator's own first
+//                line where it names no mode outside the four (M34.8.D, M34.8.E);
 //   wiring     - the project's own validators/validate-claude-integrity.cjs --settings passes: the
 //                session hooks registered and every script a node command names under .claude/,
 //                scripts/ or validators/ present (reused, never re-implemented; a validator that
@@ -560,7 +572,143 @@ function historyRef(projRoot, rel) {
   const del = gitOut(projRoot, ['log', '-n', '1', '--format=%H', '--diff-filter=D', '--', rel]);
   return del && /^[0-9a-f]{40,64}$/.test(del.trim()) ? `${del.trim().slice(0, 12)}^` : null;
 }
-const READY_ROWS = ['modules', 'state', 'config', 'wiring', 'hooks', 'read-first', 'cli', 'payload', 'managed', 'smoke', 'HEAD', 'tree', 'migration'];
+const READY_ROWS = ['modules', 'state', 'config', 'documents', 'wiring', 'hooks', 'read-first', 'cli', 'payload', 'managed', 'smoke', 'HEAD', 'tree', 'migration'];
+// The documents row (M34.8.B item 1): the documents a build stands on, read for what their
+// templates carry. The tiers are rows.json's (rows 6, 7 and 9; a control holds the two equal); the
+// modes are the mode playbooks': bug_fix, audit and research_publish write no spec and no scope
+// milestone breakdown at bootstrap, and the outcome challenge's parts A and B are filled from the spec
+// and the milestone plan (bootstrap/PHASES.md Phase 3), so those modes carry identity alone. The
+// outcome challenge is read to its part C: parts C and D are filled at verification (R-322).
+const READY_DOCS = [
+  { file: 'docs/identity.md', tiers: ['lite', 'full'], modes: ['greenfield', 'bug_fix', 'audit', 'research_publish'] },
+  { file: 'docs/scope.md', tiers: ['lite', 'full'], modes: ['greenfield'] },
+  { file: 'docs/outcome-challenge.md', tiers: ['lite', 'full'], modes: ['greenfield'], until: 'C.' },
+];
+const READY_SPEC = { file: 'spec/project-spec.md', modes: ['greenfield'] };
+// The four operating modes (validators/validate-operating-mode.cjs VALID, the same order).
+const READY_MODES = ['greenfield', 'bug_fix', 'audit', 'research_publish'];
+// M34.8.D item 4 (Y2), M34.8.E item 1(d): a recorded mode the project's own pre-commit validator refuses.
+// That validator is the authority on what a valid mode is (reused, never re-implemented), and every
+// refusal of it is NOT READY: where its message names the mode (read to the last `" is not one of` on its
+// line, so a mode holding a double quote is named whole), that mode; where it names none (it refused for
+// another reason first, such as the shell), the row's own reading of the mode, when that is not one of
+// the four; else the validator's own first line, since the project's commit floor refuses the file all
+// the same. Without the validator, the row's own reading.
+// -> null | { mode } | { line } (the validator's first line, control bytes stripped)
+function modeRefused(projRoot, cfgMode) {
+  const v = path.join(projRoot, 'validators', 'validate-operating-mode.cjs');
+  if (fs.existsSync(v)) {
+    const r = spawnSync(process.execPath, [v, 'project-config.md'], { cwd: projRoot, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+    if (r.status === 0) return null;
+    const all = normalize(`${r.stderr || ''}\n${r.stdout || ''}`);
+    const m = /operating_mode "([^\n]*)" is not one of/.exec(all);
+    if (m) return { mode: m[1] };
+    if (cfgMode && READY_MODES.indexOf(cfgMode) === -1) return { mode: cfgMode };
+    const first = all.split('\n').map((l) => l.replace(/[\u0000-\u001f\u007f]/g, '').trim()).find(Boolean);
+    return { line: first || `exit ${r.status === null ? 'signal' : r.status}, no message` };
+  }
+  return cfgMode && READY_MODES.indexOf(cfgMode) === -1 ? { mode: cfgMode } : null;
+}
+// M34.8.E item 1(a), the orchestrator's C1: the original spec is frozen where the project's commit floor
+// refuses its edit - spec/spec-chain.json parses and names spec/project-spec.md as its original, AND the
+// project carries the spec-chain validator (the reading --required gives, as the split takes it). Then
+// its status is not read: the freeze is its acceptance, and no repair may ask for an edit the floor
+// refuses. Anywhere else the spec is read as before, and a chain file that changes nothing says why.
+// -> { frozen: true, at } | { frozen: false, why: '' | <the clause> }
+function specFrozen(projRoot) {
+  const rel = ['spec', 'spec-chain.json'].join('/');
+  const raw = readIf(path.join(projRoot, ...rel.split('/')));
+  if (raw === null) return { frozen: false, why: '' };
+  let c = null; try { c = JSON.parse(raw); } catch (_) { c = null; }
+  if (!c || typeof c !== 'object' || !c.original || typeof c.original !== 'object') return { frozen: false, why: ` (${rel} does not parse as a chain, so the spec is read as not frozen)` };
+  if (c.original.path !== READY_SPEC.file) return { frozen: false, why: ` (${rel} names ${JSON.stringify(String(c.original.path))} as its original, not ${READY_SPEC.file}, so the spec is read as not frozen)` };
+  const v = 'validators/validate-spec-chain.cjs';
+  const carried = requiredSet(projRoot).why(MANAGED.find((r) => r.file === v));
+  if (!carried || !carried.required) return { frozen: false, why: ` (${rel} is present, but this project does not carry ${v}, so nothing refuses an edit of the spec and it is read as not frozen)` };
+  const at = gitOut(projRoot, ['log', '--diff-filter=A', '--reverse', '--format=%h', '--', rel]);
+  return { frozen: true, at: (at || '').split('\n')[0].trim() || 'a commit not yet made' };
+}
+// M34.8.E: the spec's draft reader is the commit floor's own, validators/lib/fenced-block.cjs (the file
+// validate-spec-chain.cjs's freeze reads it from), loaded from the first of `roots` whose copy carries
+// it: a copy from before the reader is passed over, and with none the caller says the status was not
+// read, never a pass. -> { read, repair } | { why }
+function draftReader(projRoot, roots) {
+  const tried = [];
+  for (const r of roots) {
+    let m = null;
+    try { m = require(path.join(r, 'validators', 'lib', 'fenced-block.cjs')); } catch (_) { m = null; }
+    if (m && typeof m.specDraftLine === 'function' && typeof m.specDraftRepair === 'function') return { read: m.specDraftLine, repair: m.specDraftRepair };
+    tried.push(relOf(projRoot, path.join(r, 'validators', 'lib', 'fenced-block.cjs')));
+  }
+  return { why: `no copy of validators/lib/fenced-block.cjs carries the spec's draft reader (tried ${tried.join(', ')})` };
+}
+// M34.8.D item 5 (Y3): the outcome challenge is read to its part C, whose heading is the first line
+// outside a ``` fence that starts "## C." (a heading the person reworded still ends the read; "## C"
+// without the dot and "### C." do not). -> the line's index, or -1 (the whole document is read).
+function partCAt(lines) {
+  let fence = false;
+  for (let i = 0; i < lines.length; i++) {
+    if (/^\s*```/.test(lines[i])) { fence = !fence; continue; }
+    if (!fence && lines[i].indexOf('## C.') === 0) return i;
+  }
+  return -1;
+}
+// -> { pass } | { fail, repair }
+function readyDocuments(projRoot, kitRoot, KU) {
+  const rl = require(path.join(__dirname, 'lib', 'read-ledger.cjs'));
+  const AGAIN = `${KU} --ready`;
+  const cfg = readIf(path.join(projRoot, 'project-config.md')) || '';
+  const mode = rl.readConfigValue(cfg, 'operating_mode') || 'greenfield';
+  const refused = modeRefused(projRoot, mode);
+  if (refused && refused.line) return { fail: `the project's own validators/validate-operating-mode.cjs refuses project-config.md: ${refused.line.slice(0, 240)}`, repair: `fix what it names in project-config.md (node validators/validate-operating-mode.cjs project-config.md prints it), commit it, then ${AGAIN}` };
+  if (refused) return { fail: `the operating mode "${refused.mode}" in project-config.md is not one of the four: ${READY_MODES.join(', ')}`, repair: `set the operating mode in project-config.md to one of the four, commit it, then ${AGAIN}` };
+  const tier = requiredSet(projRoot).tier;
+  const skipped = []; const read = []; const bad = []; let partNote = '';
+  for (const doc of READY_DOCS) {
+    if (doc.modes.indexOf(mode) === -1) { skipped.push(`${doc.file} skipped - this project's operating mode (${mode}) does not write it at bootstrap`); continue; }
+    if (doc.tiers.indexOf(tier) === -1) { skipped.push(`${doc.file} skipped - this project's tier (${tier}) does not install it`); continue; }
+    const live = readIf(path.join(projRoot, ...doc.file.split('/')));
+    if (live === null) {
+      const ref = historyRef(projRoot, doc.file);
+      bad.push({ why: `${doc.file} is absent, and this project's operating mode (${mode}) writes it`, repair: ref ? `restore it from git, from your own terminal: git checkout ${ref} -- ${doc.file}, then ${AGAIN}` : `write ${doc.file} from its template (copy, then fill), commit it, then ${AGAIN}` });
+      continue;
+    }
+    const pt = rl.placeholderTokensFor(projRoot, doc.file);
+    if (!pt.tokens) { bad.push({ why: `${doc.file}'s placeholders cannot be read: ${pt.why}`, repair: `re-run the installer (sbak-install.cjs), which places the templates, then ${AGAIN}` }); continue; }
+    let text = String(live).replace(/\r\n/g, '\n');
+    let note = '';
+    if (doc.until) {
+      const ls = text.split('\n'); const at = partCAt(ls);
+      if (at !== -1) { text = ls.slice(0, at).join('\n'); note = ` (${doc.file} read to "${ls[at].slice(3).trim()}": parts C and D are filled at verification, not read)`; }
+      else note = ` (${doc.file} read whole: it has no "## C." heading to end the read at)`;
+      partNote = note;
+    }
+    const hits = rl.placeholderLines(text, pt.tokens, { spans: pt.spans });
+    if (hits.length) bad.push({ file: doc.file, why: `${doc.file} still carries its template's placeholder ${hits[0].token} at line ${hits[0].line}${hits.length > 1 ? ` (${hits.length - 1} more in it)` : ''}${note}`, repair: `fill ${doc.file} from your project's answers (line ${hits[0].line} first); where the document quotes the token on purpose, put the quote in a \`\`\` fenced block, which is not read; commit it, then ${AGAIN}` });
+    else read.push(doc.file);
+  }
+  let specLine = '';
+  if (READY_SPEC.modes.indexOf(mode) === -1) skipped.push(`${READY_SPEC.file} skipped - this project's operating mode (${mode}) writes no spec at bootstrap`);
+  else {
+    const spec = readIf(path.join(projRoot, ...READY_SPEC.file.split('/')));
+    const fz = spec === null ? null : specFrozen(projRoot);
+    if (spec === null) skipped.push(`${READY_SPEC.file} absent, its status not read`);
+    else if (fz.frozen) specLine = `${READY_SPEC.file} frozen at ${fz.at}; its status is not read`;
+    else {
+      const dr = draftReader(projRoot, [projRoot, path.join(projRoot, KIT_DIR)]);
+      const dl = dr.read ? dr.read(spec) : null;
+      if (!dr.read) bad.push({ why: `${READY_SPEC.file}'s status cannot be read: ${dr.why}`, repair: `re-run the installer (sbak-install.cjs), which places the kit, then ${AGAIN}` });
+      else if (dl) bad.push({ why: `${READY_SPEC.file}'s status reads draft at line ${dl.line}: "${dl.text.slice(0, 120)}"${fz.why}`, repair: dr.repair(dl, READY_SPEC.file, `commit it, then ${AGAIN}`) });
+      else specLine = `${READY_SPEC.file}'s status does not read draft${fz.why}`;
+    }
+  }
+  if (bad.length) return { fail: bad.map((b) => b.why).join('; '), repair: bad[0].repair };
+  const words = (a) => (a.length <= 1 ? a.join('') : `${a.slice(0, -1).join(', ')} and ${a[a.length - 1]}`);
+  const parts = [];
+  if (read.length) parts.push(`${words(read)} carr${read.length === 1 ? 'ies' : 'y'} none of ${read.length === 1 ? 'its template\'s' : 'their templates\''} placeholders${partNote}`);
+  if (specLine) parts.push(specLine);
+  return { pass: `${parts.join(', and ') || 'no document read'}${skipped.length ? `; ${skipped.join('; ')}` : ''}` };
+}
 // M34.5.F.7: a resolved row is pending too - the pin it waits on rises only at the next --apply-all.
 const MIGRATE_PENDING = ['replace', 'add', 'merge', 'resolved', 'conflict', 'retire'];
 // A path as the person's repository names it (forward slashes), or its basename when it lies outside.
@@ -744,6 +892,12 @@ function cmdReady(projRoot, opts) {
       fail('config', `${toks.length} unfilled {{TOKEN}}${toks.length === 1 ? '' : 's'} in project-config.md, first: ${named.join(', ')}`, `fill ${toks[0]} in project-config.md, commit it, then ${READY_AGAIN}`);
     } else pass('config', 'every placeholder in project-config.md is filled');
   });
+  // documents (M34.8.B item 1): READY reads the documents a build stands on
+  guard('documents', () => {
+    const d = readyDocuments(projRoot, kitRoot, KU);
+    if (d.fail) fail('documents', d.fail, d.repair);
+    else pass('documents', d.pass);
+  });
   // wiring
   guard('wiring', () => {
     const integrity = path.join(projRoot, 'validators', 'validate-claude-integrity.cjs');
@@ -814,7 +968,14 @@ function cmdReady(projRoot, opts) {
       if (c.status === 'divergent') { kept.push(f); continue; }
       if (c.status !== 'differ' || c.template) { fail('hooks', `${f} cannot be compared: ${c.why}`, `re-run the installer (sbak-install.cjs), which re-verifies the payload, then ${READY_AGAIN}`); return; }
       const s = stampOf(readIf(path.join(projRoot, f)) || '');
-      if (s !== null && cur && s !== cur) { fail('hooks', `${f} is v${s}'s copy, not this kit's (v${cur}); the migration merges it`, MIGRATE); return; }
+      if (s !== null && cur && s !== cur) {
+        // M34.8.B item 7 b: mid-upgrade, a floor file the carry keeps (an edit beyond its fills)
+        // is one the migration cannot merge either: name the two doors the upgrade's Done line names
+        const cx = FLOOR_FILLED.indexOf(f) !== -1 ? carryContext(projRoot) : null;
+        const j = cx && !cx.nothing ? carryJudge(projRoot, f, cx) : null;
+        if (j && j.kept) { const door = CARRY_DOOR.replace('node scripts/kit-update.cjs', KU); fail('hooks', `${f} kept as it is - ${j.kept}; ${door}`, `${door}, then ${READY_AGAIN}`); return; }
+        fail('hooks', `${f} is v${s}'s copy, not this kit's (v${cur}); the migration merges it`, MIGRATE); return;
+      }
       if (kitRoot && kitHookState(projRoot, kitRoot, path.posix.basename(f)) === 'own') { fail('hooks', `${f} is not the kit's (your own file, no @kit-version stamp), so the kit's ${f.endsWith('pre-push') ? 'push' : 'commit'} checks never run`, `${KU} --adopt --hooks chain (it moves to ${HOOKS_PREVIOUS}/ and runs first, then the kit's checks; or --hooks replace), then ${READY_AGAIN}`); return; }
       const fix = fileRestore(projRoot, MANAGED.find((r) => r.file === f), req, KU);
       fail('hooks', `${f} is not the kit's: ${s !== null ? 'it carries the kit\'s stamp, but ' : ''}${c.why}`, `${fix.repair}, then ${READY_AGAIN}`);
@@ -2212,7 +2373,14 @@ function specSplit(projRoot, kitRoot, apply, chainCarried) {
   const h = payloadSha256(ob);
   const tplSrc = path.join(kitRoot, 'templates', 'SPEC-CHANGE-TEMPLATE.md');
   const placeTpl = fs.existsSync(tplSrc) && !fs.existsSync(abs(tplRel));
-  const what = `${live} ${apply ? 'written' : 'would be written'} as its byte copy, ${chain} ${apply ? 'started' : 'would be started'}${placeTpl ? ` and ${tplRel} ${apply ? 'placed' : 'would be placed'}` : ''}`;
+  // M34.8.E item 1(b): the split never refuses (an upgraded project is never asked to change the spec it
+  // shipped with); where the spec reads draft it says so, in the same words in the table and the apply,
+  // because from the freeze on its status is not read (the documents row).
+  const dr = draftReader(projRoot, [kitRoot, projRoot]);
+  const dl = dr.read ? dr.read(ob) : null;
+  const draft = !dr.read ? `; its status was not read at the freeze: ${dr.why}`
+    : dl ? `; its status reads draft at line ${dl.line} (${JSON.stringify(dl.text.slice(0, 120))}) at the freeze, and once frozen it is not read: the freeze is its acceptance` : '';
+  const what = `${live} ${apply ? 'written' : 'would be written'} as its byte copy, ${chain} ${apply ? 'started' : 'would be started'}${placeTpl ? ` and ${tplRel} ${apply ? 'placed' : 'would be placed'}` : ''}${draft}`;
   if (!apply) return `spec: split - ${orig} would be frozen at its current bytes (sha256 ${h.slice(0, 12)}), ${what}; nothing written`;
   writeKeepingMode(abs(live), ob);
   const rec = { original: { path: orig, sha256: h, commit: null }, live: { path: live, sha256: h }, changes: [] };
@@ -2916,54 +3084,101 @@ function cmdPlaceFloor(projRoot, fillsArg) {
 // Exit 0 when nothing was kept, 1 when a file was kept (named on its own line).
 const CARRY = 'kit-update: --place-floor --carry';
 const CARRY_DOOR = "place it from this project's fills: node scripts/kit-update.cjs --place-floor <fills file>, or mark it INTENTIONAL DIVERGENCE in its first lines to keep your edit";
-function cmdCarryFloor(projRoot) {
-  const say = (l) => process.stdout.write(`${CARRY}: ${l}\n`);
+// The carry's judgement of one floor file, shared by the door and --ready's hooks row (M34.8.B item 7 b):
+// -> { skip } (absent, or INTENTIONAL DIVERGENCE: { divergent }) | { kept: why } | { current } | { out, liveBuf }.
+// ctx: carryContext's result.
+function carryContext(projRoot) {
   const inst = installedPayload(projRoot);
-  if (!inst.map) { say(`nothing placed - ${inst.why}, so nothing can be checked against an installed release`); return 1; }
+  if (!inst.map) return { nothing: `nothing placed - ${inst.why}, so nothing can be checked against an installed release`, code: 1 };
   const curVer = versionAt(path.join(projRoot, KIT_DIR));
   const headMan = gitAt(projRoot, ['show', `HEAD:./${KIT_DIR}/release-manifest.json`]);
   let head = null; try { head = headMan.status === 0 ? JSON.parse(String(headMan.stdout)) : null; } catch (_) { head = null; }
-  if (!head || !head.version) { say(`nothing to carry - git HEAD records no ${KIT_DIR}/release-manifest.json, so there is no installed release to read the fills against`); return 0; }
-  if (String(head.version) === String(curVer)) { say(`nothing to carry - ${KIT_DIR}/ is at the version HEAD records (v${curVer})`); return 0; }
-  const oldMap = head.payload && typeof head.payload === 'object' ? head.payload : null;
-  const req = requiredSet(projRoot);
+  if (!head || !head.version) return { nothing: `nothing to carry - git HEAD records no ${KIT_DIR}/release-manifest.json, so there is no installed release to read the fills against`, code: 0 };
+  if (String(head.version) === String(curVer)) return { nothing: `nothing to carry - ${KIT_DIR}/ is at the version HEAD records (v${curVer})`, code: 0 };
+  return { inst, curVer, head, oldMap: head.payload && typeof head.payload === 'object' ? head.payload : null, req: requiredSet(projRoot) };
+}
+function carryJudge(projRoot, rel, ctx) {
+  const { inst, curVer, head, oldMap, req } = ctx;
+  const row = MANAGED.find((r) => r.file === rel);
+  const tplRel = `${KIT_DIR}/${row.template}`;
+  let liveBuf = null; try { liveBuf = fs.readFileSync(path.join(projRoot, ...rel.split('/'))); } catch (_) { liveBuf = null; }
+  if (liveBuf === null) return { skip: true }; // not rendered here: nothing to carry
+  const live = normalize(liveBuf.toString('utf8'));
+  if (declaresDivergence(live)) return { skip: true, divergent: true };
+  const o = gitAt(projRoot, ['show', `HEAD:./${tplRel}`]);
+  if (o.status !== 0 || !oldMap || typeof oldMap[tplRel] !== 'string' || payloadSha256(String(o.stdout)) !== oldMap[tplRel]) return { kept: `the v${head.version} template it was filled from is not in git HEAD with its release hash, so its fills cannot be read back` };
+  let nb = null; try { nb = fs.readFileSync(path.join(projRoot, ...tplRel.split('/'))); } catch (_) { nb = null; }
+  if (nb === null || typeof inst.map[tplRel] !== 'string' || payloadSha256(nb) !== inst.map[tplRel]) return { kept: `${tplRel} is missing or differs from the installed release's hash (re-run the installer)` };
+  const OLD = normalize(String(o.stdout)); const NEW = normalize(nb.toString('utf8'));
+  const fills = readFills(OLD, live);
+  if (fills === null || fillTokens(OLD, fills) !== live) return { kept: `it is not v${head.version}'s ${path.basename(rel)} with this project's fills (an edit of yours)` };
+  const tokens = (NEW.match(/\{\{([A-Za-z_][A-Za-z0-9_]*)\}\}/g) || []).map((t) => t.slice(2, -2)).filter((t, i, a) => a.indexOf(t) === i);
+  const missing = tokens.find((t) => !Object.prototype.hasOwnProperty.call(fills, t));
+  if (missing) return { kept: `{{${missing}}} is new in v${curVer} and your copy has no value for it` };
+  if (tokens.indexOf('VALIDATOR_SEVERITY_FLAG') !== -1 && !severityAllowed(req, fills.VALIDATOR_SEVERITY_FLAG.trim())) return { kept: severityLine(req, fills.VALIDATOR_SEVERITY_FLAG.trim()) };
+  const out = fillTokens(NEW, fills);
+  if (out === live) return { current: true };
+  return { out, liveBuf };
+}
+function cmdCarryFloor(projRoot) {
+  const say = (l) => process.stdout.write(`${CARRY}: ${l}\n`);
+  const ctx = carryContext(projRoot);
+  if (ctx.nothing) { say(ctx.nothing); return ctx.code; }
   let kept = 0;
   for (const rel of FLOOR_FILLED) {
-    const row = MANAGED.find((r) => r.file === rel);
-    const tplRel = `${KIT_DIR}/${row.template}`;
-    const liveAbs = path.join(projRoot, ...rel.split('/'));
-    let liveBuf = null; try { liveBuf = fs.readFileSync(liveAbs); } catch (_) { liveBuf = null; }
-    if (liveBuf === null) continue; // not rendered here: nothing to carry
     const keep = (why) => { kept++; say(`${rel} kept as it is - ${why}; ${CARRY_DOOR}`); };
-    const live = normalize(liveBuf.toString('utf8'));
-    if (declaresDivergence(live)) { say(`${rel} kept as it is - it declares INTENTIONAL DIVERGENCE`); continue; }
-    const o = gitAt(projRoot, ['show', `HEAD:./${tplRel}`]);
-    if (o.status !== 0 || !oldMap || typeof oldMap[tplRel] !== 'string' || payloadSha256(String(o.stdout)) !== oldMap[tplRel]) { keep(`the v${head.version} template it was filled from is not in git HEAD with its release hash, so its fills cannot be read back`); continue; }
-    let nb = null; try { nb = fs.readFileSync(path.join(projRoot, ...tplRel.split('/'))); } catch (_) { nb = null; }
-    if (nb === null || typeof inst.map[tplRel] !== 'string' || payloadSha256(nb) !== inst.map[tplRel]) { keep(`${tplRel} is missing or differs from the installed release's hash (re-run the installer)`); continue; }
-    const OLD = normalize(String(o.stdout)); const NEW = normalize(nb.toString('utf8'));
-    const fills = readFills(OLD, live);
-    if (fills === null || fillTokens(OLD, fills) !== live) { keep(`it is not v${head.version}'s ${path.basename(rel)} with this project's fills (an edit of yours)`); continue; }
-    const tokens = (NEW.match(/\{\{([A-Za-z_][A-Za-z0-9_]*)\}\}/g) || []).map((t) => t.slice(2, -2)).filter((t, i, a) => a.indexOf(t) === i);
-    const missing = tokens.find((t) => !Object.prototype.hasOwnProperty.call(fills, t));
-    if (missing) { keep(`{{${missing}}} is new in v${curVer} and your copy has no value for it`); continue; }
-    if (tokens.indexOf('VALIDATOR_SEVERITY_FLAG') !== -1 && !severityAllowed(req, fills.VALIDATOR_SEVERITY_FLAG.trim())) { keep(severityLine(req, fills.VALIDATOR_SEVERITY_FLAG.trim())); continue; }
-    const out = fillTokens(NEW, fills);
-    if (out === live) { say(`${rel} current - already v${curVer}'s template with this project's fills`); continue; }
+    const j = carryJudge(projRoot, rel, ctx);
+    if (j.skip) { if (j.divergent) say(`${rel} kept as it is - it declares INTENTIONAL DIVERGENCE`); continue; }
+    if (j.kept) { keep(j.kept); continue; }
+    if (j.current) { say(`${rel} current - already v${ctx.curVer}'s template with this project's fills`); continue; }
     let abs;
     try { abs = assertInside(projRoot, rel); } catch (e) { keep(e.message); continue; }
     if (classifyDestination(abs).kind === 'symlink') { keep('it is a link; the door never writes over or through one'); continue; }
     try {
-      writeArchive(path.join(projRoot, ...FLOOR_ARCHIVE_REL.split('/')), liveBuf, new Date(), '.' + path.basename(rel));
-      writeKeepingMode(abs, out);
+      writeArchive(path.join(projRoot, ...FLOOR_ARCHIVE_REL.split('/')), j.liveBuf, new Date(), '.' + path.basename(rel));
+      writeKeepingMode(abs, j.out);
     } catch (e) { keep(`a write failed (${e.code || e.message})`); continue; }
-    say(`${rel} placed from v${curVer}'s template with this project's fills (the prior bytes archived under ${FLOOR_ARCHIVE_REL}/)`);
+    say(`${rel} placed from v${ctx.curVer}'s template with this project's fills (the prior bytes archived under ${FLOOR_ARCHIVE_REL}/)`);
   }
   return kept ? 1 : 0;
 }
 
+// M34.8.B item 4: the options this script reads, and those that take a value. Anything else
+// that starts with a dash is refused with exit 2 before anything is read or written: a typo never
+// falls through to the drift report. --help and -h print the usage, exit 0. Older kits' hooks and
+// installers call this script with options from this set only (a control holds the twelve they pass).
+const KNOWN_OPTIONS = ['--adopt', '--apply', '--apply-all', '--base', '--carry', '--detect', '--dry-run', '--hooks', '--hooks-in-effect', '--ingest', '--json', '--kit', '--migrate', '--model', '--pin', '--place-floor', '--place-project-claude', '--place-read-first', '--place-settings', '--ready', '--release', '--required', '--self-check', '--upgrade-check'];
+const VALUE_OPTIONS = { '--apply': 1, '--base': 1, '--hooks': 1, '--kit': 1, '--model': 1, '--pin': 1, '--place-floor': 1, '--place-project-claude': 1, '--place-read-first': 2, '--place-settings': 1, '--release': 1, '--required': 1, '--upgrade-check': 1 };
+// The nearest known option: the longest common subsequence first (a dropped word, --place-claude for
+// --place-project-claude), then the edit distance.
+function commonSubsequence(a, b) {
+  const d = Array.from({ length: a.length + 1 }, () => new Array(b.length + 1).fill(0));
+  for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) d[i][j] = a[i - 1] === b[j - 1] ? d[i - 1][j - 1] + 1 : Math.max(d[i - 1][j], d[i][j - 1]);
+  return d[a.length][b.length];
+}
+function editDistance(a, b) {
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i].concat(new Array(b.length).fill(0)));
+  for (let j = 1; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+  return d[a.length][b.length];
+}
+// The first unknown option in argv, or null. A value an option takes is never read as an option.
+function unknownOption(argv) {
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (KNOWN_OPTIONS.indexOf(a) !== -1) { const n = VALUE_OPTIONS[a] || 0; for (let k = 0; k < n && i + 1 < argv.length && !(KNOWN_OPTIONS.indexOf(argv[i + 1]) !== -1); k++) i++; continue; }
+    if (/^-/.test(a)) return a;
+  }
+  return null;
+}
 function main() {
   const argv = process.argv.slice(2);
+  if (argv.indexOf('--help') !== -1 || argv.indexOf('-h') !== -1) usage(null, 0);
+  const unknown = unknownOption(argv);
+  if (unknown !== null) {
+    const near = KNOWN_OPTIONS.slice().sort((x, y) => (commonSubsequence(unknown, y) - commonSubsequence(unknown, x)) || (editDistance(unknown, x) - editDistance(unknown, y)))[0];
+    usage(`unknown option ${unknown} - did you mean ${near}? Nothing was read or written.`);
+  }
   const kitIdx = argv.indexOf('--kit');
   const applyIdx = argv.indexOf('--apply');
   const placeIdx = argv.indexOf('--place-project-claude');
@@ -3223,7 +3438,7 @@ function main() {
   process.exit(drifted.length ? 1 : 0);
 }
 
-module.exports = { MANAGED, DIVERGENCE_RE, declaresDivergence, STAMP_RE, normalize, detectRepoState, harvestKnownIssues, READY_ROWS, readyMarkers, hookRunnable, hookStarts, oldGitVerdict };
+module.exports = { MANAGED, DIVERGENCE_RE, declaresDivergence, STAMP_RE, normalize, detectRepoState, harvestKnownIssues, READY_ROWS, READY_DOCS, KNOWN_OPTIONS, unknownOption, readyMarkers, hookRunnable, hookStarts, oldGitVerdict };
 
 if (require.main === module) {
   try { main(); } catch (e) {

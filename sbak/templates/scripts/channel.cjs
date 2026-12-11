@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// @kit-version 1.0.12
+// @kit-version 1.0.13
 // scripts/channel.cjs
 //   (kit source of truth: templates/scripts/channel.cjs; the core is scripts/lib/channel.cjs)
 //
@@ -170,7 +170,7 @@ if (verb === 'publish' || verb === 'send') {
   const kind = opt('--kind', null) || (cls === 'stage-open' ? 'open' : cls === 'courier' ? 'message' : cls);
   if (!ch.KIND_RE.test(kind)) die(`channel: --kind must match ${ch.KIND_RE}`);
   const replyTo = opt('--reply-to', null);
-  const body = bodyBuf();
+  let body = bodyBuf();
   const extra = {};
   if (cls === 'stage-packet' && kind === 'stage-end') {
     const text = body.toString('utf8'); const runs = releaseRuns(text);
@@ -199,6 +199,11 @@ if (verb === 'publish' || verb === 'send') {
     const n = pinsTouched(body.toString('utf8'));
     if (n === null) die('channel: a gate-1 packet needs a "pins touched:" block - list every smoke label and validator this stage will change (grep -n over the test surface), one per line under a "pins touched:" line; nothing was sent');
     if (n === 0) die('channel: the gate-1 packet\'s "pins touched:" block lists nothing - list every smoke label and validator this stage will change (grep -n over the test surface), or "- none: <the grep that found none>"; nothing was sent');
+  }
+  // M34.8.B item 3: the red-stop packet carries the RED record's distinct failure messages, derived here
+  if (cls === 'stage-packet' && kind === 'red-stop') {
+    const block = ch.redStopBlock(res);
+    if (block) body = Buffer.concat([body, Buffer.from((body.length && body[body.length - 1] !== 10 ? '\n' : '') + block.replace(/^\n/, ''), 'utf8')]);
   }
   let flags = [];
   if (cls === 'stage-packet' && kind === 'amendment') {
@@ -264,7 +269,7 @@ if (verb === 'pickup') {
   let holder;
   if (u.pending) { holder = 'human'; ch.writeTurn(res.root, 'human', u.pending.seq); }
   else { holder = ch.SIDE[res.role]; ch.writeTurn(res.root, holder, u.consumable); }
-  if (u.pending) out(`channel: approval-request seq ${u.pending.seq} is pending - it waits for the human (${ch.SIDE[res.role] === 'work' ? '/approve-red in this terminal' : 'a human action'}); nothing past it is consumed`);
+  if (u.pending) out(`channel: approval-request seq ${u.pending.seq} is pending - it waits for the human (${ch.SIDE[res.role] === 'work' ? ch.releaseWords(res, u.pending) : 'a human action'}); nothing past it is consumed`);
   out(`channel: turn: ${holder} - end this turn by arming the watcher: node scripts/channel.cjs watch (run in background)`);
   process.exit(0);
 }

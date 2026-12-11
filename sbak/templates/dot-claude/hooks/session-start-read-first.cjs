@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// @kit-version 1.0.12
+// @kit-version 1.0.13
 // session-start-read-first.js
 //
 // Claude Code SessionStart hook. Auto-loads the read-first orientation files

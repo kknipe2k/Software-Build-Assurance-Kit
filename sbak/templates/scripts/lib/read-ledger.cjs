@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// @kit-version 1.0.12
+// @kit-version 1.0.13
 // scripts/lib/read-ledger.cjs
 //   (kit source of truth: templates/scripts/lib/read-ledger.cjs)
 //
@@ -757,6 +757,56 @@ function sectionAt(root, doc, heading, at, opts) {
 // identity heading records nothing. No Phase doc at HEAD at all records no scope and says why.
 // -> { ok: true, scope, none } | { ok: false, why, repair }
 const IDENTITY_LOCKS = Object.freeze(["What this isn't", 'Stack (locked)']);
+// ---- the template placeholders (M34.8.B items 1 and 2): what "still a template" means, read
+// from the templates themselves and never a wider pattern. A placeholder is {{NAME}} where NAME is a
+// token the installed template of that document carries; a document with no template row reads the
+// tokens every installed document template (templates/*.md) carries. Lines inside a ``` fence are a
+// quote, never read; an HTML comment is read like prose. Inline code spans are read in a document with
+// a template row (its template puts tokens in spans: identity.md's Phase-doc path) and not read in one
+// without (a Phase doc quoting a token in a span). Readers: kit-update --ready's documents row and the
+// scope check below.
+const TEMPLATE_DOCS = Object.freeze([
+  { file: 'docs/identity.md', template: 'templates/identity.md' },
+  { file: 'docs/scope.md', template: 'templates/scope.md' },
+  { file: 'docs/outcome-challenge.md', template: 'templates/OUTCOME-CHALLENGE.md' },
+]);
+const TOKEN_RE = /\{\{([A-Za-z0-9_]+)\}\}/g;
+// The kit's template folder for a project root: templates/ (the kit's own tree, a flat checkout), else
+// sbak/templates/ (the installed kit). -> the folder holding templates/, or null.
+function kitTemplatesRoot(root) {
+  for (const k of [root, path.join(root, 'sbak')]) if (fs.existsSync(path.join(k, 'templates', 'identity.md'))) return k;
+  return null;
+}
+function templateTokens(text) { const s = new Set(); for (const m of String(text || '').matchAll(TOKEN_RE)) s.add(m[1]); return s; }
+// The tokens a document is read for: its template row's, else every installed document template's.
+// -> { tokens: Set, spans: bool, template: rel | null } | { why } (no installed template to read)
+function placeholderTokensFor(root, rel) {
+  const k = kitTemplatesRoot(root);
+  if (!k) return { why: 'no installed template (templates/ or sbak/templates/) to read them from' };
+  const row = TEMPLATE_DOCS.find((d) => d.file === rel);
+  if (row) {
+    let t = null; try { t = fs.readFileSync(path.join(k, ...row.template.split('/')), 'utf8'); } catch (_) { t = null; }
+    if (t === null) return { why: `the installed ${row.template} is absent, so its placeholders cannot be read` };
+    return { tokens: templateTokens(t), spans: true, template: row.template };
+  }
+  const all = new Set();
+  let names = []; try { names = fs.readdirSync(path.join(k, 'templates')).filter((n) => /\.md$/.test(n)); } catch (_) { names = []; }
+  for (const n of names) { let t = ''; try { t = fs.readFileSync(path.join(k, 'templates', n), 'utf8'); } catch (_) { t = ''; } for (const x of templateTokens(t)) all.add(x); }
+  return { tokens: all, spans: false, template: null };
+}
+// The placeholders a text still carries: [{ line (1-based, counted from `first`), token }], fences skipped.
+function placeholderLines(text, tokens, opts) {
+  const o = opts || {}; const out = []; let fence = false;
+  String(text || '').replace(/\r\n/g, '\n').split('\n').forEach((l, i) => {
+    if (/^\s*```/.test(l)) { fence = !fence; return; }
+    if (fence) return;
+    const t = o.spans === false ? l.replace(/`[^`\n]*`/g, '') : l;
+    for (const m of t.matchAll(TOKEN_RE)) if (tokens.has(m[1])) out.push({ line: i + (o.first || 1), token: `{{${m[1]}}}` });
+  });
+  return out;
+}
+// The line a section starts on in its document (1-based), for the refusal; 1 for the whole file.
+function sectionStart(docText, sectionText) { const k = String(docText).replace(/\r\n/g, '\n').indexOf(sectionText); return k === -1 ? 1 : String(docText).slice(0, k).split('\n').length; }
 function scopeRecord(root, stage) {
   const h = (t) => crypto.createHash('sha256').update(t, 'utf8').digest('hex');
   const sec = stageSectionAt(root, stage, 'HEAD');
@@ -780,7 +830,35 @@ function scopeRecord(root, stage) {
     const s = sectionAt(root, 'docs/identity.md', name);
     if (s.ok) refs.push({ tag: 'docs/identity.md', doc: 'docs/identity.md', section: name, blob: s.blob, section_sha256: h(s.text) });
   }
-  return { ok: true, scope: { doc: sec.doc, blob: sec.blob, section_sha256: h(sec.text), refs }, none: null };
+  // M34.8.B item 2: the scope is never a template. A scope_locks ref's section (with the whole
+  // Scope beside it), docs/scope.md and identity's two locks that still carry a template placeholder
+  // refuse the record, naming the file, the section and the line; the deliverable and acceptance refs
+  // are not read. scopeRecord's one caller is the release (scripts/approve-red.cjs), so the refusal is
+  // the release's and no other gate meets it. The byte binding above is unchanged.
+  // A lookup that finds no installed template never reads as "no placeholders": the record says the
+  // check did not read them, and why (seq 393, A3 item 1).
+  let unread = null;
+  for (const r of refs.filter((x) => x.tag !== 'deliverable' && x.tag !== 'acceptance_criteria')) {
+    const hit = scopePlaceholder(root, r);
+    if (hit && hit.unread) { unread = unread || hit.unread; continue; }
+    if (hit) return { ok: false, why: hit, repair: `fill ${r.doc} from your project's answers, commit it, then run the release again` };
+  }
+  const scope = { doc: sec.doc, blob: sec.blob, section_sha256: h(sec.text), refs };
+  if (unread) scope.placeholders = `not read - ${unread}`;
+  return { ok: true, scope, none: null };
+}
+// The first template placeholder a recorded scope ref carries at HEAD, as the refusal's words; { unread:
+// why } when no installed template can be read for it; null when it carries none.
+function scopePlaceholder(root, r) {
+  const read = headReadAt(root, [r.doc]);
+  const d = read.ok ? read.map.get(r.doc) : null;
+  if (!d) return null;
+  const s = r.section ? refSectionAt(root, r) : { ok: true, text: d.text, whole: true };
+  if (!s.ok) return null;
+  const pt = placeholderTokensFor(root, r.doc);
+  if (!pt.tokens) return { unread: pt.why };
+  const hits = placeholderLines(s.text, pt.tokens, { spans: pt.spans, first: s.whole ? 1 : sectionStart(d.text, s.text) });
+  return hits.length ? `${r.doc}${r.section ? ` "${r.section}"` : ''} line ${hits[0].line} still carries the template placeholder ${hits[0].token}` : null;
 }
 // A recorded ref's section read again at a subject, by the rule it was recorded with.
 function refSectionAt(root, r, at) { return sectionAt(root, r.doc, r.section, at, r.level ? { level: r.level, exact: true } : undefined); }
@@ -813,6 +891,8 @@ module.exports = {
   stagePromptRefs, sectionAt, REF_TAGS,
   // M34.5.F.8: the reads at a subject, the structural prompt read, the release's record
   phaseDocsAt, stagePromptOf, promptRefsIn, scopeRecord, refSectionAt, IDENTITY_LOCKS,
+  // M34.8.B: the template placeholders, one reader (kit-update --ready's documents row and the scope check)
+  TEMPLATE_DOCS, kitTemplatesRoot, templateTokens, placeholderTokensFor, placeholderLines,
   readConfigList, // the list form of a config value (M34.6.A: risk_triggers), beside readConfigValue
   labelsRead, CALIBRATION_SET, SHIPPED_CALIBRATION_SETS, // the labels rule (M34.6.D; both shipped copies, M34.5.F.12): --check verify and scripts/calibration-score.cjs --session
 };

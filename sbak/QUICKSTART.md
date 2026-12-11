@@ -63,11 +63,11 @@ The attestation result is one of four:
 
 ### Download the release ZIP - the manual fallback
 
-Each release ships one asset named `sbak-<version>-starter.zip` plus its `.sha256`. Get the current one - `sbak-v1.0.12-starter.zip` - from the [releases page](https://github.com/kknipe2k/Software-Build-Assurance-Kit/releases), and **verify before you unpack**:
+Each release ships one asset named `sbak-<version>-starter.zip` plus its `.sha256`. Get the current one - `sbak-v1.0.13-starter.zip` - from the [releases page](https://github.com/kknipe2k/Software-Build-Assurance-Kit/releases), and **verify before you unpack**:
 
-- **Checksum, macOS / Linux:** `sha256sum -c sbak-v1.0.12-starter.zip.sha256` (or compare `sha256sum sbak-v1.0.12-starter.zip` against the published value).
-- **Checksum, Windows (cmd or PowerShell):** `certutil -hashfile sbak-v1.0.12-starter.zip SHA256`, then compare the printed hash against the published value.
-- **Build attestation (stronger, optional):** `gh attestation verify sbak-v1.0.12-starter.zip -R kknipe2k/Software-Build-Assurance-Kit` - confirms the ZIP was built by this repo's release workflow (SLSA build provenance). An `HTTP 404` from it means the repository holds no attestation for that file: it is not the asset the repository built.
+- **Checksum, macOS / Linux:** `sha256sum -c sbak-v1.0.13-starter.zip.sha256` (or compare `sha256sum sbak-v1.0.13-starter.zip` against the published value).
+- **Checksum, Windows (cmd or PowerShell):** `certutil -hashfile sbak-v1.0.13-starter.zip SHA256`, then compare the printed hash against the published value.
+- **Build attestation (stronger, optional):** `gh attestation verify sbak-v1.0.13-starter.zip -R kknipe2k/Software-Build-Assurance-Kit` - confirms the ZIP was built by this repo's release workflow (SLSA build provenance). An `HTTP 404` from it means the repository holds no attestation for that file: it is not the asset the repository built.
 
 **What the unzip lands:** one root file, `CLAUDE.md`, and one kit directory, `sbak/` (everything else lives inside it). The adopt step then adds `.claude/`, `.githooks/` and `scripts/` at the root, and the installer also writes a root `.gitattributes` where the repository has none, listed in its report before anything is written. On an existing repository the installer asks before it replaces a `CLAUDE.md` of yours (overwrite, combine or no; your word is human authorization), and adopt keeps any file of yours at its paths and names it (deterministic enforcement).
 
@@ -78,7 +78,7 @@ Each release ships one asset named `sbak-<version>-starter.zip` plus its `.sha25
 macOS / Linux:
 
 ```
-unzip sbak-v1.0.12-starter.zip -d <projects-path>/my-project
+unzip sbak-v1.0.13-starter.zip -d <projects-path>/my-project
 cd <projects-path>/my-project
 git init
 node sbak/templates/scripts/kit-update.cjs --adopt
@@ -89,7 +89,7 @@ Windows (cmd):
 
 ```
 mkdir "<projects-path>\my-project"
-tar -xf sbak-v1.0.12-starter.zip -C "<projects-path>\my-project"
+tar -xf sbak-v1.0.13-starter.zip -C "<projects-path>\my-project"
 cd "<projects-path>\my-project"
 git init
 node sbak\templates\scripts\kit-update.cjs --adopt
@@ -100,7 +100,7 @@ Windows (PowerShell):
 
 ```
 mkdir "<projects-path>\my-project"
-tar -xf sbak-v1.0.12-starter.zip -C "<projects-path>\my-project"
+tar -xf sbak-v1.0.13-starter.zip -C "<projects-path>\my-project"
 cd "<projects-path>\my-project"
 git init
 node sbak\templates\scripts\kit-update.cjs --adopt
@@ -219,6 +219,7 @@ At the end of bootstrap:
 modules: <n> kit scripts present (every scripts/*.cjs and scripts/lib/*.cjs the release's payload map names)
 state: project (the project files are present; no stage open)
 config: every placeholder in project-config.md is filled
+documents: docs/identity.md, docs/scope.md and docs/outcome-challenge.md carry none of their templates' placeholders (docs/outcome-challenge.md read to "C. Outcome drives (at verification)": parts C and D are filled at verification, not read), and spec/project-spec.md frozen at <sha>; its status is not read
 wiring: .claude/settings.json registers the kit's <n> hook registrations with their matchers, the red gate's onFailure block and the session hooks, every hook script a node command names under .claude/, scripts/ or validators/ is present (other commands are not resolved), and neither it nor .claude/settings.local.json sets disableAllHooks to anything but false (user, managed and command-line settings are not read: a session started with disableAllHooks true at user or command-line level, with --setting-sources that leaves out project, or with --bare runs with no project hooks, and this row cannot see it)
 hooks: core.hooksPath reads .githooks; .githooks/pre-commit and .githooks/pre-push are regular, executable, runnable files, both the installed release's by content (this project's fills read as the kit's)
 read-first: the read-first lists pass the hook's own --check

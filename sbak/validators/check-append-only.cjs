@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// @kit-version 1.0.12
+// @kit-version 1.0.13
 // validators/check-append-only.cjs
 //
 // Byte-prefix append-only validator — the shared primitive the kit's ledgers

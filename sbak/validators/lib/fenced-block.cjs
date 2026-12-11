@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// @kit-version 1.0.12
+// @kit-version 1.0.13
 // validators/lib/fenced-block.cjs
 //
 // The shared LINE-ANCHORED, BLOCK-BOUND fence/field extractor —
@@ -193,4 +193,34 @@ function stripInertXml(xml) {
     .replace(/<!\[CDATA\[[\s\S]*?\]\]>/g, (m) => m.replace(/[^\n]/g, ' '));
 }
 
-module.exports = { normalize, escapeRe, extractBlocks, extractBlocksWithPos, fieldInBlock, isBlankValue, placeholderForm, stripHtmlComments, stripInertXml };
+// THE SPEC'S DRAFT STATUS, read in its structural place (M34.8.D item 5; one reader since M34.8.E,
+// shared by validate-spec-chain.cjs's freeze and kit-update's --ready documents row and --migrate
+// split, which load this file from the project's validators/lib/ or the installed kit's): the first
+// H1 reads draft as DRAFT in capitals, or, inside ( ) or [ ], as the word draft standing alone - no
+// letter, digit, underscore or hyphen on either side, so "(draft)" and "[draft, awaiting acceptance]"
+// read draft and "(draft-aware word counter)" does not; a product may have draft in its name. A
+// Status line before the first H2 reads it in any case. Fenced blocks are not read.
+// -> { line (1-based), text, title: true when it is the H1 } | null
+const DRAFT_BRACKET = /[[(][^\])\n]*(?<![\w-])draft(?![\w-])[^\])\n]*[\])]/i;
+function specDraftLine(text) {
+  let fence = false; let h1 = false;
+  const ls = String(text).replace(/\r\n/g, '\n').split('\n');
+  for (let i = 0; i < ls.length; i++) {
+    const l = ls[i];
+    if (/^\s*```/.test(l)) { fence = !fence; continue; }
+    if (fence) continue;
+    if (/^##\s/.test(l)) break;
+    if (!h1 && /^#\s/.test(l)) { h1 = true; if (/\bDRAFT\b/.test(l) || DRAFT_BRACKET.test(l)) return { line: i + 1, text: l.trim(), title: true }; continue; }
+    if (/^\s*(?:>\s*)?(?:\*\*)?Status\b/i.test(l) && /\bdraft\b/i.test(l)) return { line: i + 1, text: l.trim() };
+  }
+  return null;
+}
+// The repair for a spec that reads draft while it can still be edited (before the freeze); `then` is
+// the caller's next step.
+function specDraftRepair(dl, file, then) {
+  return dl.title
+    ? `mark the accepted spec's status accepted at line ${dl.line} of ${file}, or, where the title names draft as part of the product's name, reword the title so draft is not a word of its own in brackets or DRAFT in capitals; ${then}`
+    : `mark the accepted spec's status accepted at line ${dl.line} of ${file}, ${then}`;
+}
+
+module.exports = { normalize, escapeRe, extractBlocks, extractBlocksWithPos, fieldInBlock, isBlankValue, placeholderForm, stripHtmlComments, stripInertXml, specDraftLine, specDraftRepair };

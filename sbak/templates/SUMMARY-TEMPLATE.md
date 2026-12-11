@@ -91,6 +91,10 @@ Mark ONE based on aggregate axis scores, hard-gate pass rate across stages, and 
 - [ ] **Rough but shipped** — at least one stage Friction-heavy, but no Not-ready; iterate before M[NN+1]
 - [ ] **Recovery needed** — any stage Not-ready, or aggregate axis ≤2.5; do not start M[NN+1] until recovery session lands
 
+Then write the verdict as one line at a line start, the word of the box you marked, and the same line under this milestone's entry in `CHANGELOG.md`. The build receipt reads the verdict from that entry; `node validators/validate-closeout-packet.cjs --verdict M[NN]` refuses a summary or an entry without the line, or the two disagreeing.
+
+verdict: {{Strong|Sound|Rough but shipped|Recovery needed}}
+
 **Justification:** {{specific evidence pulling from the tables above}}
 
 ---

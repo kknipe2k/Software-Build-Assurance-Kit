@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// @kit-version 1.0.12
+// @kit-version 1.0.13
 // scripts/lib/evidence.cjs
 //   (kit source of truth: templates/scripts/lib/evidence.cjs)
 //
@@ -223,7 +223,15 @@ function parseTap(text) {
         const y = lines[j];
         if (y.trim() === '...') { i = j; break; }
         const kv = /^\s{2,}([A-Za-z_]+): (.*)$/.exec(y);
-        if (kv && y.length - y.trimStart().length === m[1].length + 2) yaml[kv[1]] = kv[2].replace(/^'(.*)'$/, '$1');
+        if (kv && y.length - y.trimStart().length === m[1].length + 2) {
+          yaml[kv[1]] = kv[2].replace(/^'(.*)'$/, '$1');
+          // M34.8.B item 3: a block value (`error: |-`) is the deeper-indented lines under it
+          if (/^[|>][-+]?$/.test(kv[2].trim())) {
+            const ind = m[1].length + 4; const block = [];
+            for (let q = j + 1; q < lines.length && (lines[q].trim() === '' || lines[q].length - lines[q].trimStart().length >= ind); q++) block.push(lines[q].slice(ind));
+            yaml[kv[1]] = block.join('\n').replace(/\s+$/, '');
+          }
+        }
       }
     }
     entries.push({ depth, ok: m[2] === 'ok', n: Number(m[3]), name: m[4].replace(/\\#/g, '#'), yaml });
@@ -242,9 +250,34 @@ function failingLeaves(entries) {
     if (hasFailingChild) continue;
     const names = [e.name]; let d = e.depth;
     for (let k = i + 1; k < entries.length && d > 0; k++) if (entries[k].depth === d - 1) { names.unshift(entries[k].name); d--; }
-    out.push({ label: names.join(' > '), error: e.yaml.name || e.yaml.code || 'unknown', yaml: e.yaml });
+    out.push({ label: names.join(' > '), error: e.yaml.name || e.yaml.code || 'unknown', message: failureMessage(e.yaml), yaml: e.yaml });
   }
   return out;
+}
+// M34.8.B item 3: a failure's message as the record keeps it - the TAP `error:` value, control
+// and ANSI bytes removed, whitespace collapsed, at most 300 characters; '' when none.
+function failureMessage(y) {
+  const raw = String((y && (y.error !== undefined ? y.error : y.message)) || '');
+  // node's TAP writes an escape as the text \x1B[...m inside the quoted value; both forms are removed
+  return raw.replace(/\x1b\[[0-9;]*[A-Za-z]/g, '').replace(/\\(?:x1b|u001b)\[[0-9;]*[A-Za-z]/gi, '').replace(/[\x00-\x08\x0b-\x1f\x7f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 300);
+}
+// The distinct failure messages of a RED record, for the red-stop packet and the review (item 3). Read
+// only: nothing is refused on it. -> { lines: [..] } | null (a legacy or no record)
+const RED_MESSAGE_LINES = 20;
+function redMessageLines(rec, recRel) {
+  if (!rec) return null;
+  if (rec.adapter === 'none') return ['red-messages: not read (adapter: none) - the transcripts are the orchestrator\'s reading'];
+  const failing = Array.isArray(rec.failing) ? rec.failing : [];
+  const msgs = Array.isArray(rec.failing_messages) ? rec.failing_messages : [];
+  if (!failing.length) return [`red-messages: 0 failures (from ${recRel})`];
+  const count = new Map();
+  failing.forEach((_, i) => { const m = msgs[i] || '(no message)'; count.set(m, (count.get(m) || 0) + 1); });
+  const order = [...count.entries()].sort((x, y) => y[1] - x[1] || (x[0] < y[0] ? -1 : 1));
+  const L = [`red-messages: ${failing.length} failure${failing.length === 1 ? '' : 's'}, ${order.length} distinct message${order.length === 1 ? '' : 's'} (from ${recRel})`];
+  for (const [m, n] of order.slice(0, RED_MESSAGE_LINES)) L.push(`red-message: ${n} x ${m}`);
+  if (order.length > RED_MESSAGE_LINES) L.push(`red-message: and ${order.length - RED_MESSAGE_LINES} more distinct messages`);
+  if (failing.length > 1 && order.length === 1) L.push('red-mark: every failure shares one message - whether each test fails for its own reason is the orchestrator\'s reading (agent judgment); nothing is refused');
+  return L;
 }
 const isAssertion = (y) => y.code === 'ERR_ASSERTION' || y.name === 'AssertionError';
 const fileLevel = (y) => /^-?\d+$/.test(String(y.exitCode || ''));
@@ -335,6 +368,7 @@ function recordTestsRun(root, stage, kind, run) {
     const fileFailures = tap.entries.filter((e) => !e.ok && fileLevel(e.yaml) && !leaves.some((x) => x.label === e.name));
     rec.failing = leaves.map((f) => f.label).concat(fileFailures.map((e) => e.name)).filter((v, i, a) => a.indexOf(v) === i);
     rec.failing_errors = leaves.map((f) => f.error).concat(fileFailures.map((e) => e.yaml.code || 'unknown')).slice(0, rec.failing.length);
+    rec.failing_messages = leaves.map((f) => f.message).concat(fileFailures.map((e) => failureMessage(e.yaml))).slice(0, rec.failing.length);
     rec.classified = classify(run, tap, rec.platform);
   } else {
     rec.last_line = lastLine(run.stdout);
@@ -1051,6 +1085,8 @@ function review(root, stage, against) {
     (red.failing || []).forEach((lab, k) => L.push(`  ${lab} (${(red.failing_errors || [])[k] || 'unknown'}) - ${packetLabels.indexOf(lab) !== -1 ? 'named by red-failing:' : 'NOT named by the packet\'s red-failing: lines'}`));
     for (const lab of packetLabels) if ((red.failing || []).indexOf(lab) === -1) L.push(`  ${lab} - named by red-failing: and NOT failing in the RED`);
   }
+  // M34.8.B item 3: the distinct failure messages, as the red-stop publish appends them
+  if (red) for (const l of redMessageLines(red, `${EVIDENCE_REL}/${stage}/tests_run.red.json`) || []) L.push(`  ${l}`);
   if (redStop) for (const lab of packetLabels) L.push(`  the packet (red-stop seq ${redStop.seq}): red-failing: ${lab}`);
   else L.push('  the packet: no red-stop packet carries a red-failing: line');
   // 4. the GREEN
@@ -1188,6 +1224,7 @@ module.exports = {
   EXCLUDED_PREFIXES, EVIDENCE_REL, PREFIX_ROWS, PROBE_SESSION, KIT_VERSION, LEGACY_LINE, UNSTAGED_LINE,
   isExcluded, subjectOf, subject, subjectOfTree, indexDiff, stageDir, writeJson, appendRow, readRows, readJson, supersede,
   lifeFile, lifeRows, appendLife, stageState, guardRow,
+  failureMessage, redMessageLines, RED_MESSAGE_LINES, // M34.8.B item 3: the distinct failure messages
   NODE_TEST, adaptCommand, parseTap, failingLeaves, classify, testsNode, configDrift, recordTestsRun, recordLaneRun, writeFailLine, approvedSet,
   redBinding, judgedSummary, refusalsSummary, stageEndEvidence, writeManifest, accept,
   unclearedStages, probeLiveness, probeHost, openStage, preCommit, verify, stageCommits, transportCheck, prePush, closeoutLines,

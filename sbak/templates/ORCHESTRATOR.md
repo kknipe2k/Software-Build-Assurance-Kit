@@ -226,7 +226,7 @@ The stage-end line asks for specifics: what I cut this stage, what I would cut n
 
 ### The RED verdict packet — the RED-RELEASE line (ruling 5, UAT #15)
 
-Before the verdict, read the RED record: `.claude/evidence/<stage>/tests_run.red.json`, written by the builder's `node scripts/verify-local.cjs --stage <id> --subject red`, its failing labels beside the red-stop packet's `red-failing:` lines (agent judgment). No program refuses a red-stop without the record yet.
+Before the verdict, read the RED record: `.claude/evidence/<stage>/tests_run.red.json`, written by the builder's `node scripts/verify-local.cjs --stage <id> --subject red`, its failing labels beside the red-stop packet's `red-failing:` lines (agent judgment). No program refuses a red-stop without the record yet. Then read the packet's `red-messages:` lines, which the publish derives from that record: the count of failures and of distinct failure messages, each message with its count. One message across many failures (the `red-mark:` line) is a RED to read twice: whether each test fails on the behavior its name promises, or all of them on one shared precondition, is your reading (agent judgment); nothing refuses it.
 
 A red-review adjudication goes back to the builder as a **verdict packet**, sent with `/send --approval` (the `approval-request` class: the builder's pickup surfaces it and waits; only the human's `/approve-red` consumes it). When the verdict is
 "release the red-gate," the packet **ends with this exact line**:
@@ -239,8 +239,9 @@ Fill both before sending: `<id>` is the stage under review, `<n>` is the seq thi
 
 The builder may run that command **only in response to that explicit line** — the fence's `ask`
 prompt on the command is the human's release click. Approval language **without** the
-RED-RELEASE line is **not** a release: the builder stops and tells the user `/approve-red` is
-required before proceeding. A packet whose verdict is not a release carries no RED-RELEASE line.
+RED-RELEASE line is **not** a release: the builder stops and tells the user the release is
+required before proceeding (`/approve-red`, with the command
+`node scripts/approve-red.cjs --stage <id> --release-seq <n>` behind it). A packet whose verdict is not a release carries no RED-RELEASE line.
 The PreToolUse red-gate hook is unchanged underneath — the hard backstop this protocol rides on.
 
 ---

@@ -2,9 +2,27 @@
 
 Release history of the Software Build Assurance Kit, in the same shape as the release notes - capabilities, limitations, evidence - never a build diary. Full detail for the current release: [RELEASE-NOTES.md](RELEASE-NOTES.md).
 
+## v1.0.13 - 2026-12-10
+
+**The current release** - READY and RED say what they checked: readiness reads the project's own documents, a frozen spec and a refused operating mode; the release refuses a scope that is still a template; the red-stop packet shows how many distinct messages a RED failed on; a closeout writes its verdict in a line the receipt reads; full detail in [RELEASE-NOTES.md](RELEASE-NOTES.md). The build loop does not change, and the Claude Code floor stays at 2.1.295.
+
+- **Capabilities.** Everything in v1.0.12.
+  - `kit-update --ready` gains a `documents` row: an unfilled `docs/identity.md`, `docs/scope.md` or outcome challenge reads NOT READY naming the file and line; a document the project's operating mode does not write is skipped by name.
+  - A spec frozen by the spec chain is read as accepted; a spec that still reads draft is refused at the freeze, where it can still be edited.
+  - A project-config the project's own mode validator refuses reads NOT READY.
+  - The release of a stage's failing tests refuses a locked scope section that still carries a template placeholder.
+  - The red-stop packet carries the RED's distinct failure messages with their counts and marks a RED whose failures share one message; nothing is refused on it.
+  - An unknown `kit-update` option exits 2 with the nearest known one.
+  - A closeout writes `verdict: <word>` in the summary and the CHANGELOG entry; the receipt reads it, and shows a milestone closed before the line as "Closed before the verdict line".
+  - The example receipt is one milestone, under 300 KB.
+  - The kit's archive folders ignore themselves; `--ready`'s hooks row names the two doors for a kept floor file.
+- **Upgrading a v1.0.12 project.** Upgrade the kit folder with `sbak-install`, commit the upgrade, then run `node scripts/kit-update.cjs --migrate` and `--ready`. A project that read READY with an unfilled document reads NOT READY after the upgrade, and the line names the file to fill.
+- **Limitations.** As v1.0.12, and: the red-stop packet's messages are read only where the test runner is one the evidence path reads; the closeout's verdict check is run by the closeout's step, not by a hook; the example receipt's "checked by" column does not yet read a stage's recorded RED.
+- **Evidence.** Found by an outside execution review of the published v1.0.11. Four stages RED-first with their mutations killed, under the owner's stamp; two fresh-context verifier iterations, a fix stage after the first, and two fixes after the second that no verifier iteration checked (the orchestrator drove the verifier's cases again on the final bytes).
+
 ## v1.0.12 - 2026-11-24
 
-**The current release** - two defects of v1.0.11 fixed, nothing else changed: on a project installed at the Lite tier `kit-update --ready` read NOT READY, because the mini-smoke ran a validator that tier does not install; and after an upgrade from v1.0.11 the commit the upgrade asked for was refused by the project's own pre-commit; full detail in [RELEASE-NOTES.md](RELEASE-NOTES.md). The build loop does not change, and the Claude Code floor stays at 2.1.295.
+Superseded by v1.0.13 - two defects of v1.0.11 fixed, nothing else changed: on a project installed at the Lite tier `kit-update --ready` read NOT READY, because the mini-smoke ran a validator that tier does not install; and after an upgrade from v1.0.11 the commit the upgrade asked for was refused by the project's own pre-commit; full detail in [RELEASE-NOTES.md](RELEASE-NOTES.md). The build loop does not change, and the Claude Code floor stays at 2.1.295.
 
 - **Capabilities.** Everything in v1.0.11. The mini-smoke's two human-drive checks and its workflow app-map check each ask whether the validator they run is installed, and print a skip naming it where it is not. The upgrade places the commit floor (the pre-commit hook and `verify-local`) from the new release with your fills kept, so the commit it asks for passes your own pre-commit; a copy you edited beyond its fills is left as it is and named.
 - **Upgrading a v1.0.11 project.** Upgrade the kit folder with `sbak-install`, commit the upgrade, then run `node scripts/kit-update.cjs --migrate`.

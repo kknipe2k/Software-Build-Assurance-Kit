@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// @kit-version 1.0.12
+// @kit-version 1.0.13
 // scripts/build-receipts.cjs
 //
 // The build-receipts CLI — diagnostics (M20.6.A) + collectors (M20.6.C) + the
@@ -251,8 +251,15 @@ function normalize(input) {
     }
     if (k.rec.kind === 'milestone' && k.rec.verdict) {
       decisions.push({ id: k.id, milestone: k.rec.milestone, verdict: k.rec.verdict });
+    } else if (k.rec.kind === 'milestone' && k.rec.before_verdict_line) {
+      const u = Array.isArray(k.rec.unread) ? k.rec.unread.find((x) => x.field === 'verdict') : null;
+      decisions.push({ id: k.id, milestone: k.rec.milestone, verdict: null, before_line: true, unread: u ? u.line : null });
     } else if (k.rec.kind === 'milestone' && Array.isArray(k.rec.unread) && k.rec.unread.some((u) => u.field === 'verdict')) {
       decisions.push({ id: k.id, milestone: k.rec.milestone, verdict: null, unread: k.rec.unread.find((u) => u.field === 'verdict').line });
+    } else if (k.rec.kind === 'milestone') {
+      // M34.8.C: a milestone after its project's first verdict line with no line and no verdict word
+      // at all is still a decision, UNKNOWN, so the cover never falls back to an older milestone's word.
+      decisions.push({ id: k.id, milestone: k.rec.milestone, verdict: null, unread: null });
     }
   }
   // Every claim a collector read from a field line outside its vocabulary is quoted
@@ -260,6 +267,7 @@ function normalize(input) {
   for (const k of keyed) {
     if (!Array.isArray(k.rec.unread)) continue;
     for (const u of k.rec.unread) {
+      if (k.rec.kind === 'milestone' && k.rec.before_verdict_line && u.field === 'verdict') { coverage.push('closed before the verdict line, recorded as: ' + (k.rec.source || 'unknown source') + ': "' + String(u.line) + '"'); continue; }
       coverage.push('not a structured claim, shown as UNKNOWN: ' + (k.rec.source || 'unknown source') + ': "' + String(u.line) + '"');
     }
   }
@@ -482,6 +490,9 @@ function fmtMs(v) {
 // ---------------------------------------------------------------------------
 
 const COVER_UNKNOWN = 'UNKNOWN';
+// M34.8.C: a milestone closed before its project wrote the closeout's verdict line (receipts-collect's
+// rule) is shown so, never as UNKNOWN: it carries no line because none was asked of it.
+const COVER_BEFORE_LINE = 'Closed before the verdict line';
 
 // The verification vocabulary — a CLOSED map. verificationLabel() throws on any
 // eighth label, so the Coverage block and the status dots can only speak these.
@@ -550,6 +561,7 @@ function coverVerdict(model) {
   // word, the cover is UNKNOWN with its raw line, never an older milestone's word.
   let last = null;
   for (const d of decisions) { if (d && d.milestone) last = d; }
+  if (last && !last.verdict && last.before_line) return { label: COVER_BEFORE_LINE, tone: 'unknown', before_line: true, raw: last.unread || null };
   if (last && !last.verdict) return { label: COVER_UNKNOWN, tone: 'unknown', raw: last.unread || null };
   let label = last ? last.verdict : null;
   if (label === null) { for (const d of decisions) { if (d && d.verdict) label = d.verdict; } }
@@ -584,7 +596,7 @@ function coverTile(key, model, verdict) {
   const asr = model.assurance || {};
   switch (key) {
     case 'verdict':
-      return { key: key, label: 'Verdict', value: verdict.label, status: verdict.tone, note: verdict.raw ? 'not a structured verdict: "' + verdict.raw + '"' : 'human verdict' };
+      return { key: key, label: 'Verdict', value: verdict.label, status: verdict.tone, note: verdict.before_line ? 'the milestone closed before its closeout wrote a verdict line' : verdict.raw ? 'not a structured verdict: "' + verdict.raw + '"' : 'human verdict' };
     case 'outcome':
       return { key: key, label: 'Outcome', value: verdict.label, status: verdict.tone, note: 'fix outcome' };
     case 'caught_fixed': {
@@ -1022,13 +1034,14 @@ function renderHtml(model) {
     return 'a verdict string recorded verbatim from the source document - shown as recorded.';
   };
   const matrixWords = MATRIX_OUTCOMES.map((p) => p[0]);
-  const verdictWord = (d) => (d.verdict == null ? COVER_UNKNOWN : String(d.verdict));
+  const verdictWord = (d) => (d.verdict == null ? (d.before_line ? COVER_BEFORE_LINE : COVER_UNKNOWN) : String(d.verdict));
   const recordedExtra = [...new Set(dec.filter((d) => d.verdict != null).map((d) => String(d.verdict)))].filter((v) => matrixWords.indexOf(v) === -1);
   push('<details id="verdict-legend"><summary>What the verdict words mean - the full outcome set</summary>\n' +
     '<p>Stage and milestone outcomes come from the outcome matrix (BUILD-PLAYBOOK §4.4): every retrospective ends in exactly one of the four outcomes below. This ledger also records the additional verdict vocabularies listed after them.</p>\n<ul>\n');
   for (const p of MATRIX_OUTCOMES) push('<li><strong>' + esc(p[0]) + '</strong> - ' + esc(p[1]) + '</li>\n');
   for (const v of recordedExtra) push('<li><strong>' + esc(v) + '</strong> - ' + esc(explainRecorded(v)) + '</li>\n');
-  if (dec.some((d) => d.verdict == null)) push('<li><strong>' + esc(COVER_UNKNOWN) + '</strong> - the source document carries no structured verdict line; the row below quotes what was read there, and no verdict is inferred from it.</li>\n');
+  if (dec.some((d) => d.verdict == null && d.before_line)) push('<li><strong>' + esc(COVER_BEFORE_LINE) + '</strong> - the milestone\'s CHANGELOG entry has no verdict line and is dated before the first entry that has one (or no entry has one yet), so it closed before its closeout wrote the line; the row below quotes what its entry says, and no verdict is inferred from it.</li>\n');
+  if (dec.some((d) => d.verdict == null && !d.before_line)) push('<li><strong>' + esc(COVER_UNKNOWN) + '</strong> - the source document carries no structured verdict line; the row below quotes what was read there, and no verdict is inferred from it.</li>\n');
   push('</ul>\n</details>\n');
   if (dec.length === 0) push('<p class="none">no recorded verdicts</p>\n');
   else {
@@ -1040,7 +1053,7 @@ function renderHtml(model) {
     push('<details><summary>' + dec.length + ' recorded verdicts - ' + breakdown + '</summary>\n<ul>\n');
     for (const d of dec) {
       push('<li>' + esc(d.stage || d.milestone || '') + ': ' + esc(verdictWord(d)) +
-        (d.verdict == null && d.unread ? ' <span class="unknown">not a structured verdict, recorded as: "' + esc(d.unread) + '"</span>' : '') +
+        (d.verdict == null && d.unread ? ' <span class="unknown">' + (d.before_line ? 'its entry reads' : 'not a structured verdict, recorded as') + ': "' + esc(d.unread) + '"</span>' : '') +
         ' <span class="label">' + esc(d.id) + '</span></li>\n');
     }
     push('</ul>\n</details>\n');
@@ -1678,10 +1691,12 @@ module.exports = {
   verificationLabel,
   COVER_TILE_SETS,
   COVER_UNKNOWN,
+  COVER_BEFORE_LINE,
   SANITIZER_RULES,
   sanitizeText,
   writeReports,
   buildModel,
+  gatherModelInput,
   fmtMs,
   readTokenDeclarations,
 };

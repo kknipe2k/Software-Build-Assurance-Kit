@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// @kit-version 1.0.12
+// @kit-version 1.0.13
 // validators/validate-spec-chain.cjs
 //
 // THE SPEC CHAIN (M34.7.A, R-189) - the original spec frozen at the bootstrap commit, the live
@@ -28,6 +28,10 @@
 //   assumptions      - a heading (## or ###) ending in "Assumptions", then a table with a column
 //                      naming the assumption and one saying what would show it false, at least
 //                      one row, both cells of every row filled (no blank, {{placeholder}}, TBD).
+// The status check (M34.8.E), wherever --freeze runs and at the bootstrap commit: an original whose
+// title or Status line still reads draft (specDraftLine in validators/lib/fenced-block.cjs, the rule
+// kit-update --ready reads) is refused before anything is written, naming the line, because from the
+// freeze on it is never edited again. A split's commit (the original already at HEAD) is not asked.
 //
 // THE CHANGE PATH (M34.7.B): every requirement change is one file, spec/changes/NNNN-<slug>.md,
 // written from prompts/SPEC-CHANGE-TEMPLATE.md: the milestone that implements it, the requirement
@@ -96,7 +100,9 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { spawnSync } = require('child_process');
-const { placeholderForm } = require('./lib/fenced-block.cjs');
+// specDraftLine and specDraftRepair (M34.8.E): the spec's draft reader, the one kit-update --ready's
+// documents row and its --migrate split load from the same file.
+const { placeholderForm, specDraftLine, specDraftRepair } = require('./lib/fenced-block.cjs');
 
 // Assembled from the directory name, as validate-spec-examples.cjs does: these are files the project
 // authors (the spec is a Phase-1 deliverable, not a scaffold row), and a quoted path literal would read
@@ -234,6 +240,15 @@ function checkAssumptions(text, rel) {
   return errs;
 }
 function contentErrors(buf, rel) { const t = Buffer.from(buf).toString('utf8'); return checkIds(t, rel).concat(checkAssumptions(t, rel)); }
+// M34.8.E item 1(b): the original is frozen once it is accepted, so a spec whose title or Status line
+// still reads draft (kit-update --ready's rule, one reader) is refused at the freeze, where the edit is
+// still allowed: after it the floor refuses every edit of the original. -> [] or [why, repair]
+function draftErrors(buf, lead, then) {
+  const dl = specDraftLine(Buffer.from(buf).toString('utf8'));
+  if (!dl) return [];
+  return [`${ORIG}'s status reads draft at line ${dl.line}: ${JSON.stringify(dl.text.slice(0, 120))}; the original spec is frozen once it is accepted, and frozen it is never edited again`,
+    `${lead}; ${specDraftRepair(dl, ORIG, then)}`];
+}
 
 // ---- the spec challenge (M34.7.C) ----
 function lineField(text, name) {
@@ -507,6 +522,9 @@ function staged(root) {
     // M34.7.B: a spec already at HEAD (split by kit-update --migrate) is frozen at its bytes as they
     // are; the ids and the Assumptions section arrive with the live spec's first change.
     if (!head(ORIG)) {
+      // M34.8.E: the bootstrap commit reads the status by the freeze's rule (a chain staged by hand
+      // included); the split's commit (the original already at HEAD) is never refused for it
+      const d = draftErrors(ob, 'the commit is refused', `then run ${FREEZE_LINE} again and stage its output`); if (d.length) refuse(d);
       const c = contentErrors(ob, ORIG); if (c.length) refuse(c);
       // M34.7.C: the bootstrap commit carries the challenge record (the split above is not asked).
       const ce = challengeErrors(idx(CHALLENGE), (rel) => idx(rel) !== null, 'in the commit'); if (ce.length) refuse(ce);
@@ -534,6 +552,8 @@ function freeze(root, armed) {
     try { hc = blobAt(root, 'HEAD:', CHAIN); } catch (_) { hc = null; }
     if (hc) { process.stderr.write(`FAIL  spec-chain: the original is already frozen at ${freezeCommit(root)}; ${ORIG} is never re-frozen, and the live spec changes through a change file\n`); return 1; }
   }
+  // M34.8.E: at any tier (a frozen draft is a dead end wherever a chain is carried), before anything else
+  { const d = draftErrors(ob, 'nothing written', 'then run the freeze again'); if (d.length) { for (const e of d) process.stderr.write(`FAIL  spec-chain: ${e}\n`); return 1; } }
   if (armed) { const c = contentErrors(ob, ORIG); if (c.length) { for (const e of c) process.stderr.write(`FAIL  spec-chain: ${e}\n`); process.stderr.write('FAIL  spec-chain: nothing written; fix the spec and run the freeze again\n'); return 1; } }
   if (armed) {
     let cb = null; try { cb = fs.readFileSync(path.join(root, CHALLENGE)); } catch (_) { cb = null; }

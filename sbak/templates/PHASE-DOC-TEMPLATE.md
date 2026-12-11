@@ -701,7 +701,7 @@ Closeout aggregates the milestone's process record, evaluates the product agains
 
 (Replaces "Detailed Changes" for the closeout stage.)
 
-- **Milestone summary** — `retrospectives/M[NN]-summary.md`. Aggregate per-stage retrospectives; score axes across stages; mark verdict.
+- **Milestone summary** — `retrospectives/M[NN]-summary.md`. Aggregate per-stage retrospectives; score axes across stages; mark the verdict and write its line, `verdict: <word>`, in the summary and under the milestone's `CHANGELOG.md` entry.
 - **Gap-analysis entry** — append to `docs/gap-analysis.md`. Six required sections. Carry-forward addresses prior milestones' open items.
 - **PR description** — draft only. Do not open the PR until user approves the three-artifact review.
 - **Off-track check (full path; gate G8)** — re-read `docs/backlog.md` against everything M[NN] shipped, re-confirm the ranking reflects the user's priorities (do not re-rank it yourself — flag a stale ranking for the user), and run the off-track check (`sbak/BUILD-PLAYBOOK.md` §3.5). A standing unjustified priority inversion (a lower-ranked story built ahead of a higher-ranked backlogged one with no build-sequence necessity logged in `docs/off-track-log.md`) **is surfaced as a warning, judged by the agent and logged by a person** (the enforced setting is proposed for M36). Any resulting backlog edit is HITL co-authored — proposed by the agent, ratified by the human.

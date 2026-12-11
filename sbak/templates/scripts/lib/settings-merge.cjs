@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// @kit-version 1.0.12
+// @kit-version 1.0.13
 // scripts/lib/settings-merge.cjs
 //
 // The VERIFIED .claude/settings.json merge (M27.B, KF-56; rider §4 + owner
@@ -231,8 +231,16 @@ function archiveStamp(date) {
 }
 // `suffix` names what is archived (M34.D: kit-update --place-read-first archives a list as
 // <stamp>.<list name>); the settings archive keeps its .settings.json.
+// M34.8.B item 7 a: an archive is a local recovery copy (git history holds every prior byte that
+// was tracked), so each archive folder ignores itself: a `.gitignore` of `*` is written when absent, and
+// a `git add -A` never stages the archive, in a project whose root .gitignore predates the kit's rows (an
+// upgrade does not refresh that file). An archive a project already committed stays tracked; nothing is
+// deleted. The three archives (settings, read-first, floor) are written here and follow this one rule.
+const ARCHIVE_IGNORE = '*\n';
 function writeArchive(archiveDir, buf, date, suffix) {
   fs.mkdirSync(archiveDir, { recursive: true, mode: 0o700 });
+  const ign = path.join(archiveDir, '.gitignore');
+  if (!fs.existsSync(ign)) { try { fs.writeFileSync(ign, ARCHIVE_IGNORE, { flag: 'wx' }); } catch (e) { if (e.code !== 'EEXIST') throw e; } }
   const stamp = archiveStamp(date);
   for (let n = 0; ; n++) {
     const name = stamp + (n === 0 ? '' : '-' + n) + (suffix || '.settings.json');

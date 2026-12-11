@@ -32,7 +32,7 @@
   - `/verify M01` - runs the Verifier stage (requires role `verifier`, set before the session opens).
   - `/refactor M01` - runs the refactor health check, Stage R (requires role `refactor`, set before the session opens).
   - `/closeout M01` - runs milestone closeout (Stage E).
-  - `/approve-red` - **your** action at gate 2: releases the red-gate after you have reviewed the failing tests.
+  - `/approve-red` - **your** action at gate 2: releases the red-gate after you have reviewed the failing tests. The command underneath is `node scripts/approve-red.cjs --stage <id> --release-seq <n>`; the builder runs it only in answer to the verdict's RED-RELEASE line, and its prompt is your click.
   - `/on-track` - on-demand off-track review against the backlog; sets no role and runs in-session.
   - `/listen <stage>` - orchestrator session only: puts it on the terminal channel for a stage (the builder's packets arrive on their own from then on).
   - `/send [--approval]` - orchestrator session only: **your** keystroke carries the block just surfaced to the builder over the channel; `--approval` marks the RED verdict, which the builder's pickup surfaces and waits on until `/approve-red`.

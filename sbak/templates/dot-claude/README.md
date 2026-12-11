@@ -34,7 +34,7 @@ Switch modes with the atomic writer: `node scripts/set-mode.cjs verifier` / `nod
 The red-gate hook (`.claude/hooks/pretooluse-red-gate.cjs`) works out one of three states before it judges an edit or a shell command: confirmed inactive, active, or unknown.
 
 - **Confirmed inactive** - no stage is open (`.claude/stage-active` is absent). Edits and commands run, and the gate prints nothing.
-- **Active** - a stage is open. Until the human runs `/approve-red`, implementation edits are refused; tests, docs and `.claude/measurements/` stay writable.
+- **Active** - a stage is open. Until the human releases it (`/approve-red`, or the click on the prompt of `node scripts/approve-red.cjs --stage <id> --release-seq <n>`, which the agent runs only in answer to the verdict's RED-RELEASE line), implementation edits are refused; tests, docs and `.claude/measurements/` stay writable.
 - **Unknown** - the gate cannot tell whether a stage is open: a marker is empty, a folder or unreadable, `scripts/lib/hook-root.cjs` is missing while a stage is open, or the hook's input is malformed. Every edit and every command is refused with one line:
 
   `[red-gate] REFUSED - state unknown: <the fault>. Recovery: node scripts/kit-update.cjs --ready, then --adopt; if this call is refused, run them from your own terminal.`
@@ -108,7 +108,7 @@ A release records what it approved in `.claude/channel/approval.json` and binds 
 
   `[red-gate] approval void - stage <id>'s RED approval was voided (<text>); the owner runs /approve-red`
 
-The way back is the same each time: run `/approve-red` again, which records a new approval row. An edit inside an approved test file is not a void when it goes through the channel as an amendment and the orchestrator acks it. An amendment that removes or loosens an assertion cannot be acked: it needs `/approve-red`. The `approve-red` skill lists the five cases and who decides each.
+The way back is the same each time: run `/approve-red` again (the release in its full form, `node scripts/approve-red.cjs --stage <id> --release-seq <n>`), which records a new approval row. An edit inside an approved test file is not a void when it goes through the channel as an amendment and the orchestrator acks it. An amendment that removes or loosens an assertion cannot be acked: it needs `/approve-red`. The `approve-red` skill lists the five cases and who decides each.
 
 ## The evidence a stage leaves
 

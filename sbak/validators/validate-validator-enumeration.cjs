@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// @kit-version 1.0.12
+// @kit-version 1.0.13
 // validators/validate-validator-enumeration.cjs
 //
 // The artifact-enumeration coherence gate, EXTENDED to five artifact classes. It diffs the

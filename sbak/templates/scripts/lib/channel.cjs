@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// @kit-version 1.0.12
+// @kit-version 1.0.13
 // scripts/lib/channel.cjs
 //   (kit source of truth: templates/scripts/lib/channel.cjs)
 //
@@ -423,6 +423,13 @@ function summaryLine(res, unread) {
   return `channel: ${unread.length} new from ${from} (${range}, ${classes}) - run: node scripts/channel.cjs pickup`;
 }
 
+// M34.8.B item 5: who releases a pending approval-request, and the release command in its
+// full form, filled: the form the verdict's RED-RELEASE line carries. The builder runs it only in answer
+// to that line; the prompt it raises is the human's click.
+function releaseWords(res, pending) {
+  const st = pending && pending.stage && pending.stage !== '-' ? pending.stage : stageOf(res.tree);
+  return `/approve-red in this terminal, or the human's click on the prompt of node scripts/approve-red.cjs --stage ${st === '-' ? '<id>' : st} --release-seq ${pending.seq}, which the builder runs only in answer to the verdict's RED-RELEASE line`;
+}
 // The stamp's one line (SessionStart): null when there is nothing to say.
 function stampLine(cwd) {
   const res = resolve(cwd);
@@ -432,7 +439,7 @@ function stampLine(cwd) {
   if (!u.unread.length) return null;
   const turn = readTurn(res.root);
   if (u.pending && turn && turn.holder === 'human' && SIDE[res.role] === 'work' && u.unread[0].seq === u.pending.seq) {
-    return `**[channel]** approval-request seq ${u.pending.seq} pending - the human runs /approve-red in this terminal`;
+    return `**[channel]** approval-request seq ${u.pending.seq} pending - the human releases it: ${releaseWords(res, u.pending)}`;
   }
   return `**[channel]** ${summaryLine(res, u.unread).replace(/^channel: /, '').replace(' new from ', ' unread from ').replace(' - run: ', ' - first action: ')}`;
 }
@@ -785,6 +792,20 @@ function ackRecount(tree, latest, r) {
 // the candidate, the gate's and the channel's unresolved refusals); its result carries prepare(),
 // which writes gate.json, the approval archive and the manifest before the packet is appended.
 // A legacy stage returns { ok: true, legacy: true, line } and is published as before.
+// M34.8.B item 3: the red-stop packet's derived lines - the RED record's distinct failure
+// messages, appended by the publish under the builder's text, so they are inside the packet's hash.
+// Nothing is refused on them. A legacy stage (or no open stage) gets nothing; a stage on the evidence
+// path with no RED record gets one line saying so. -> text to append, or ''.
+function redStopBlock(res) {
+  const open = stageOf(res.tree);
+  if (open === '-') return '';
+  let evid = null; try { evid = require(path.join(__dirname, 'evidence.cjs')); } catch (_) { return ''; }
+  if (!evid.stageState(res.tree, open).onPath) return '';
+  const rel = `.claude/evidence/${open}/tests_run.red.json`;
+  let rec = null; try { rec = JSON.parse(fs.readFileSync(path.join(res.tree, ...rel.split('/')), 'utf8')); } catch (_) { rec = null; }
+  const lines = rec ? evid.redMessageLines(rec, rel) : [`red-messages: no ${rel} for ${open}`];
+  return `\n${lines.join('\n')}\n`;
+}
 function stageEndCheck(res, body) {
   const open = stageOf(res.tree);
   let evid = null; let evErr = null;
@@ -1022,7 +1043,7 @@ module.exports = {
   APPROVAL_FILE, OWN_FILES, TEST_GLOBS, changedTestFiles, redSet, readApproval, amendment, ackAmendment,
   // the approval record cannot be weakened (M34.C)
   canonicalJson, approvalRowHash, currentApproval, appendApproval, appendVoid, recordBytes, restoreRecord, archiveApproval,
-  snapshotBlobs, blobBytes, scopeChange, stageEndCheck, testFilesSince, lineDiff, classifyAmendment,
+  snapshotBlobs, blobBytes, scopeChange, stageEndCheck, redStopBlock, releaseWords, testFilesSince, lineDiff, classifyAmendment,
   // the evidence path (M34.6.B)
   ackBoundFor, approvalChecks, REFUSALS_FILE, refusalRow, takePublishLock,
   ackRecount, // M34.5.F.3: the fold's recount

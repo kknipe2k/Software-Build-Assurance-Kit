@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// @kit-version 1.0.12
+// @kit-version 1.0.13
 // scripts/stage-view.cjs
 //   (kit source of truth: templates/scripts/stage-view.cjs)
 //

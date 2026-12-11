@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// @kit-version 1.0.12
+// @kit-version 1.0.13
 // scripts/lib/receipts-collect.cjs
 //
 // The collectors (M20.6.C) — committed artifacts become receipts. This is the
@@ -345,12 +345,26 @@ function parseFnr(body) {
   return m ? { num: parseInt(m[1], 10), den: parseInt(m[2], 10) } : null;
 }
 
+// The closeout's verdict line (M34.8.C): `verdict: <word>` at a line start, plain, the word
+// in the closed vocabulary. The first entry (by its heading's date) that carries one marks
+// when the project began writing the line; an entry dated before it, or any entry in a
+// file where none carries one, that has no verdict field line at all was closed before the
+// line existed, and is shown so rather than as UNKNOWN. A field line outside the vocabulary
+// stays UNKNOWN wherever it is.
+const PLAIN_VERDICT_RE = /^verdict:[ \t]*(\S[^\n]*)$/m;
+function hasPlainVerdictLine(body) {
+  const m = stripTemplate(body).match(PLAIN_VERDICT_RE);
+  return !!(m && acceptVerdict(m[1]));
+}
+
 function collectChangelog(opts) {
   opts = opts || {};
   const text = stripTemplate(opts.text || '');
   const source = opts.source || 'CHANGELOG.md';
   const commit = opts.commit;
-  const headerRe = /^###\s+(M\d+(?:\.\d+)*)\s+—\s+(.*?)\s+\((\d{4}-\d{2}-\d{2})\)\s*$/;
+  // The heading's separator is an em-dash or a spaced hyphen (M34.8.C): a project that writes
+  // " - " (no em-dash) still has its milestones read; anything else is not a milestone heading.
+  const headerRe = /^###\s+(M\d+(?:\.\d+)*)\s+(?:—|-)\s+(.*?)\s+\((\d{4}-\d{2}-\d{2})\)\s*$/;
   const entries = [];
   let cur = null;
   for (const line of text.split('\n')) {
@@ -358,12 +372,18 @@ function collectChangelog(opts) {
     if (m) { cur = { milestone: m[1], title: m[2], date: m[3], body: [] }; entries.push(cur); }
     else if (cur) cur.body.push(line);
   }
+  let firstLineDate = null;
+  for (const e of entries) {
+    if (hasPlainVerdictLine(e.body.join('\n')) && (firstLineDate === null || e.date < firstLineDate)) firstLineDate = e.date;
+  }
   const out = [];
   for (const e of entries) {
     const body = e.body.join('\n');
     const verdict = parseVerdict(body);
     const fnr = parseFnr(body);
     const unread = verdict ? null : unreadVerdictLine(body);
+    const fieldLine = fieldLines(stripTemplate(body), 'verdict').length > 0;
+    const beforeLine = !verdict && !fieldLine && (firstLineDate === null || e.date < firstLineDate);
     const rec = {
       kind: 'milestone',
       milestone: e.milestone, title: e.title, date: e.date, verdict: verdict, fnr: fnr,
@@ -375,6 +395,7 @@ function collectChangelog(opts) {
         limitation: 'verdict read only from a structured verdict: line in the closed vocabulary; FNR read from the CHANGELOG text, not recomputed; ' + FROZEN_TAIL,
       }),
     };
+    if (beforeLine) rec.before_verdict_line = true;
     if (unread) rec.unread = [{ field: 'verdict', line: unread }];
     emitReceipt(out, rec);
   }

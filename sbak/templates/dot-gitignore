@@ -28,6 +28,13 @@
 # One line per lane run (M33.G): the stage's measure line counts them.
 .claude/verify-last-runs.jsonl
 
+# M34.8.B the kit's archives (the prior bytes the placement doors replaced: settings, the read-first
+# lists, the commit floor): local recovery copies, never committed. Each archive folder also ignores
+# itself, for a project whose .gitignore predates these rows.
+.claude/settings.archive/
+.claude/read-first.archive/
+.claude/floor.archive/
+
 # Build-receipt event ledgers (per-session JSONL written by the receipts
 # machinery; local observability data, never committed).
 .claude/receipts/
