@@ -391,6 +391,14 @@ Everything else under [sbak/](sbak/) - [BUILD-PLAYBOOK.md](sbak/BUILD-PLAYBOOK.m
 
 ---
 
+## Outside review
+
+Kurt Knipe and Houman Azimi-Nejadi tested SBAK's verifier on new examples of known mistakes and checked its answer seal. The report covers the results, limitations and fixes.
+
+[Read the report](docs/studies/2026-12-verifier-calibration.md) · [View the study data](https://doi.org/10.5281/zenodo.25031119)
+
+---
+
 ## Feedback and issues
 
 Development happens in a private repository and this is a published snapshot, so pull requests are not the model. **Issues are read and reviewed; no response time is promised.** Bug reports, false greens, and bootstrap failures are the most useful thing you can send. Read [CONTRIBUTING.md](CONTRIBUTING.md) before filing.
