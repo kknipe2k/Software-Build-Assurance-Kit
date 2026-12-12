@@ -71,6 +71,12 @@ Not a hosted service and not an agent runner. It is files in your repository, ru
 
 Step-by-step detail is under [The stage loop](#full-documentation) below.
 
+## Outside review
+
+Kurt Knipe and Houman Azimi-Nejadi tested SBAK's verifier on new examples of known mistakes and checked its answer seal. The report covers the results, limitations and fixes.
+
+[Read the report](docs/studies/2026-12-verifier-calibration.md) · [View the study data](https://doi.org/10.5281/zenodo.25031119)
+
 ## Installation
 
 **Prerequisites, exactly:** **Node.js 22 or newer** (the only runtime the validators and hooks need), **git**, and a coding agent - **Claude Code 2.1.295 or newer** for the fully enforced path (the kit's settings carry a field older releases may reject, so an upgrade of the kit needs it too); GitHub Copilot works too, with one copy step creating the auto-load shim. `gh`, the GitHub CLI, is optional: installed and signed in (`gh auth login`), it lets the installer check the release's build attestation; without it the install checks the checksum only. The kit itself is stack-agnostic.
@@ -390,12 +396,6 @@ Everything else under [sbak/](sbak/) - [BUILD-PLAYBOOK.md](sbak/BUILD-PLAYBOOK.m
 </details>
 
 ---
-
-## Outside review
-
-Kurt Knipe and Houman Azimi-Nejadi tested SBAK's verifier on new examples of known mistakes and checked its answer seal. The report covers the results, limitations and fixes.
-
-[Read the report](docs/studies/2026-12-verifier-calibration.md) · [View the study data](https://doi.org/10.5281/zenodo.25031119)
 
 ---
 
