@@ -73,7 +73,7 @@ Step-by-step detail is under [The stage loop](#full-documentation) below.
 
 ## Outside review
 
-Kurt Knipe and Houman Azimi-Nejadi ([Barg Labs](https://barglabs.ai)]) tested SBAK's verifier on new examples of known mistakes and checked its answer seal. The report covers the results, limitations and fixes.
+Kurt Knipe and Houman Azimi-Nejadi ([Barg Labs](https://barglabs.ai)) tested SBAK's verifier on new examples of known mistakes and checked its answer seal. The report covers the results, limitations and fixes.
 
 [Read the report](docs/studies/2026-12-verifier-calibration.md) · [View the study data](https://doi.org/10.5281/zenodo.25031119)
 
